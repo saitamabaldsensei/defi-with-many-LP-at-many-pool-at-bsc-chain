@@ -1,0 +1,124 @@
+
+ // SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract MultiPoolDeFi {
+
+    address public owner;
+    uint256 public poolCount;
+
+    struct Pool {
+        string tokenA;
+        string tokenB;
+        uint256 totalLiquidity;
+        uint256 totalShares;
+        uint256 apr;
+        bool active;
+    }
+
+    mapping(uint256 => Pool) public pools;
+
+    mapping(uint256 => mapping(address => uint256))
+        public lpShares;
+
+    event PoolCreated(uint256 poolId, string pair);
+    event LiquidityAdded(uint256 poolId, address user, uint256 amount);
+    event LiquidityRemoved(uint256 poolId, address user, uint256 amount);
+
+    constructor() {
+        owner = msg.sender;
+    }
+
+    modifier onlyOwner() {
+        require(msg.sender == owner, "Not owner");
+        _;
+    }
+
+    // Create new liquidity pool
+    function createPool(
+        string memory tokenA,
+        string memory tokenB,
+        uint256 apr
+    ) external onlyOwner {
+
+        poolCount++;
+
+        pools[poolCount] = Pool({
+            tokenA: tokenA,
+            tokenB: tokenB,
+            totalLiquidity: 0,
+            totalShares: 0,
+            apr: apr,
+            active: true
+        });
+
+        emit PoolCreated(poolCount, tokenA);
+    }
+
+    // Add liquidity to selected pool (virtual accounting)
+    function addLiquidity(
+        uint256 poolId,
+        uint256 amount
+    ) external {
+
+        Pool storage pool = pools[poolId];
+
+        require(pool.active, "Pool inactive");
+        require(amount > 0, "Invalid amount");
+
+        uint256 shares;
+
+        if (pool.totalShares == 0) {
+            shares = amount;
+        } else {
+            shares = (amount * pool.totalShares)
+                / pool.totalLiquidity;
+        }
+
+        require(shares > 0, "Amount too small");
+
+        pool.totalLiquidity += amount;
+        pool.totalShares += shares;
+
+        lpShares[poolId][msg.sender] += shares;
+
+        emit LiquidityAdded(poolId, msg.sender, amount);
+    }
+
+    // Remove liquidity from selected pool
+    function removeLiquidity(
+        uint256 poolId,
+        uint256 shares
+    ) external {
+
+        Pool storage pool = pools[poolId];
+
+        require(shares > 0, "Invalid shares");
+        require(lpShares[poolId][msg.sender] >= shares,
+            "Insufficient shares");
+
+        uint256 amount = (shares * pool.totalLiquidity)
+            / pool.totalShares;
+
+        lpShares[poolId][msg.sender] -= shares;
+
+        pool.totalShares -= shares;
+        pool.totalLiquidity -= amount;
+
+        emit LiquidityRemoved(poolId, msg.sender, amount);
+    }
+
+    // View pool information
+    function getPool(uint256 poolId)
+        external view returns (Pool memory)
+    {
+        return pools[poolId];
+    }
+
+    // View LP position
+    function getMyShares(uint256 poolId)
+        external view returns (uint256)
+    {
+        return lpShares[poolId][msg.sender];
+    }
+}
